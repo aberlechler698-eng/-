@@ -1,0 +1,28 @@
+# 依赖与构建产物
+node_modules/
+**/dist/
+dist-exe/
+
+# 本地运行时数据库与加密密钥（避免把真实业务数据或凭据密钥提交进仓库）
+data/
+inspector-data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.cred.key
+*.pem
+*.pfx
+.env
+.env.*
+
+# 便携可执行文件与临时压缩包（通过 GitHub Releases 发布，不提交进 Git 历史）
+*.exe
+*.zip
+
+# 构建期自动生成的内嵌前端资源（由 scripts/build-exe.mjs 生成）
+apps/api/src/generated/embedded-web.generated.ts
+
+# 系统与编辑器文件
+.DS_Store
+Thumbs.db
+*.log

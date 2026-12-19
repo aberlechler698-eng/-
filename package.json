@@ -1,0 +1,25 @@
+{
+  "name": "cross-border-shop-inspector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "跨境电商多店巡检系统 MVP v0.1（模块化可复用核心引擎 + 21 平台能力矩阵 + 报表导入与证据下钻）",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "npm --workspace=@inspector/core-engine run test && npm --workspace=@inspector/platform-adapters run test && npm --workspace=@inspector/api run test",
+    "typecheck": "npm --workspace=@inspector/core-engine run build && npm --workspace=@inspector/platform-adapters run build && npm --workspace=@inspector/api run build",
+    "build": "npm run typecheck && npm --workspace=@inspector/web run build",
+    "build:exe": "npm run build && node scripts/build-exe.mjs",
+    "report:collect": "tsx scripts/collect-and-report.ts",
+    "dev:api": "npm --workspace=@inspector/api run dev",
+    "dev:web": "npm --workspace=@inspector/web run dev",
+    "start": "npm --workspace=@inspector/api run start"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}
