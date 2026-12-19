@@ -37,7 +37,8 @@ const REFUND_FIELD_LABELS: Array<[string, string]> = [
 export const ImportWizardPage: React.FC<Props> = ({ userId, shops, onImportSuccess }) => {
   const [shopId, setShopId] = useState<string>(shops[0]?.id ?? '');
   const [dataType, setDataType] = useState<'orders' | 'refunds'>('refunds');
-  const [dataOrigin, setDataOrigin] = useState<'REAL' | 'DEMO'>('REAL');
+  // 默认设为 DEMO，避免演示或测试下方内置样例表时误将系统标为“已导入真实店”
+  const [dataOrigin, setDataOrigin] = useState<'REAL' | 'DEMO'>('DEMO');
   const [coverageStartUtc, setCoverageStartUtc] = useState<string>('2026-12-01T00:00:00.000Z');
   const [coverageEndUtc, setCoverageEndUtc] = useState<string>('2026-12-22T00:00:00.000Z');
   const [isCoverageVerified, setIsCoverageVerified] = useState<boolean>(true);
@@ -141,10 +142,10 @@ export const ImportWizardPage: React.FC<Props> = ({ userId, shops, onImportSucce
               </select>
             </div>
             <div className="form-field">
-              <label>数据属性（严格区分真实与演示）</label>
+              <label>数据属性（测试样例请保持 DEMO，真表切 REAL）</label>
               <select value={dataOrigin} onChange={(e) => setDataOrigin(e.target.value as 'REAL' | 'DEMO')}>
+                <option value="DEMO">模拟演示 / 验收测试数据（DEMO · 默认）</option>
                 <option value="REAL">真实业务脱敏数据（REAL）</option>
-                <option value="DEMO">模拟演示数据（DEMO）</option>
               </select>
             </div>
             <div className="form-field">

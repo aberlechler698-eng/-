@@ -169,7 +169,7 @@
 
 ```powershell
 ollama run qwen2.5:7b
-cd d:\tianyi\mvp-app
+cd mvp-app
 npm run report:collect -- --source=showcase --ai-provider=ollama --ai-model=qwen2.5:7b
 ```
 

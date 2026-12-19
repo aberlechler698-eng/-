@@ -9,7 +9,9 @@ import {
   Shop,
 } from '@inspector/core-engine';
 import {
+  AutoCollectAnalysis,
   AutoCollectRunRow,
+  AutoCollectShopResult,
   DuplicateBatchLookup,
   IssueEntity,
   IssueLogRecord,
@@ -144,6 +146,12 @@ export interface InspectorRepository {
 
   // 自动采集调度与多维诊断记录
   insertAutoCollectRun(run: AutoCollectRunRow): void;
+  updateAutoCollectRunAnalysis(params: {
+    runId: string;
+    analysis: AutoCollectAnalysis;
+    shopResults?: AutoCollectShopResult[];
+    summaryMessage?: string;
+  }): void;
   findLastEffectiveAutoCollectRun(): AutoCollectRunRow | null;
   findLatestAutoCollectRun(): AutoCollectRunRow | null;
   listAutoCollectRuns(limit?: number): AutoCollectRunRow[];
@@ -159,5 +167,5 @@ export interface InspectorRepository {
 
   // 本地 AI 特殊分析记录
   insertLocalAiAnalysis(record: LocalAiAnalysisRecord): void;
-  listLocalAiAnalyses(limit?: number): LocalAiAnalysisRecord[];
+  listLocalAiAnalyses(limit?: number, createdByUserId?: string): LocalAiAnalysisRecord[];
 }

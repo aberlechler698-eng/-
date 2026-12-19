@@ -30,6 +30,7 @@ interface Props {
   userId: string;
   currentUser: UserAccount | null;
   onShowcaseLoaded: () => void | Promise<void>;
+  onRulesUpdated?: () => void | Promise<void>;
   onOpenShop: (shopId: string) => void;
 }
 
@@ -54,6 +55,7 @@ export const AnalysisAiPage: React.FC<Props> = ({
   userId,
   currentUser,
   onShowcaseLoaded,
+  onRulesUpdated,
   onOpenShop,
 }) => {
   const [overview, setOverview] = useState<AnalysisOverviewResponse | null>(null);
@@ -137,9 +139,10 @@ export const AnalysisAiPage: React.FC<Props> = ({
       setOverview((prev) =>
         prev ? { ...prev, ruleConfig: res.ruleConfig, analysis: res.analysis } : prev,
       );
+      await onRulesUpdated?.();
       setFeedback({
         type: 'ok',
-        text: `规则阈值已保存并立即重算：严重 ${res.analysis.summary.criticalCount} 项、注意 ${res.analysis.summary.warningCount} 项。`,
+        text: `规则阈值已保存并联动重算全部店铺（每日清单与多维诊断已同步更新）：严重 ${res.analysis.summary.criticalCount} 项、注意 ${res.analysis.summary.warningCount} 项。`,
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -693,7 +696,8 @@ export const AnalysisAiPage: React.FC<Props> = ({
                 <div className="form-field">
                   <label>可选 API Key（本地通常留空）</label>
                   <input
-                    type="text"
+                    type="password"
+                    autoComplete="new-password"
                     value={aiDraft.apiKey}
                     onChange={(e) => setAiDraft({ ...aiDraft, apiKey: e.target.value })}
                     placeholder={overview?.localAiConfig.hasApiKey ? `已保存：${overview.localAiConfig.apiKeyMasked}` : '留空即可'}

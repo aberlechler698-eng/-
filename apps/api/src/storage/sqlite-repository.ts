@@ -146,6 +146,7 @@ export class SqliteInspectorRepository implements InspectorRepository {
   }
 
   resetOperationalData(): void {
+    // 切换或重置演示数据时同步清空计时、凭据、退避、采集与 AI 历史，杜绝重复行与跨场景残留
     this.db.exec(`
       DELETE FROM issue_logs;
       DELETE FROM inspection_issues;
@@ -154,6 +155,12 @@ export class SqliteInspectorRepository implements InspectorRepository {
       DELETE FROM refund_events;
       DELETE FROM order_lines;
       DELETE FROM import_batches;
+      DELETE FROM trial_timings;
+      DELETE FROM shop_api_credentials;
+      DELETE FROM shop_sync_states;
+      DELETE FROM oauth_states;
+      DELETE FROM auto_collect_runs;
+      DELETE FROM local_ai_analyses;
       DELETE FROM user_shop_scopes;
       DELETE FROM shops;
       DELETE FROM users;
@@ -1143,6 +1150,33 @@ export class SqliteInspectorRepository implements InspectorRepository {
       );
   }
 
+  updateAutoCollectRunAnalysis(params: {
+    runId: string;
+    analysis: AutoCollectAnalysis;
+    shopResults?: AutoCollectShopResult[];
+    summaryMessage?: string;
+  }): void {
+    // 原位刷新最新有效采集的诊断结果，避免改变 finished_at_utc 干扰 1 小时冷却计时
+    if (params.shopResults && params.summaryMessage !== undefined) {
+      this.db
+        .prepare(
+          `UPDATE auto_collect_runs
+           SET analysis_json = ?, shop_results_json = ?, summary_message = ?
+           WHERE id = ?`,
+        )
+        .run(
+          JSON.stringify(params.analysis),
+          JSON.stringify(params.shopResults),
+          params.summaryMessage,
+          params.runId,
+        );
+      return;
+    }
+    this.db
+      .prepare('UPDATE auto_collect_runs SET analysis_json = ? WHERE id = ?')
+      .run(JSON.stringify(params.analysis), params.runId);
+  }
+
   findLastEffectiveAutoCollectRun(): AutoCollectRunRow | null {
     const r = this.db
       .prepare(
@@ -1254,15 +1288,16 @@ export class SqliteInspectorRepository implements InspectorRepository {
     this.db
       .prepare(
         `INSERT INTO local_ai_analyses (
-          id, created_at_utc, provider, base_url, model, skill_ids_json,
+          id, created_at_utc, created_by_user_id, provider, base_url, model, skill_ids_json,
           data_mode, focus_question, status, duration_ms, prompt_preview,
           headline, data_checks_summary, findings_json, next_actions_json,
           raw_response, error_message
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.id,
         record.createdAtUtc,
+        record.createdByUserId ?? 'admin',
         record.provider,
         record.baseUrl,
         record.model,
@@ -1281,13 +1316,22 @@ export class SqliteInspectorRepository implements InspectorRepository {
       );
   }
 
-  listLocalAiAnalyses(limit = 20): LocalAiAnalysisRecord[] {
-    const rows = this.db
-      .prepare('SELECT * FROM local_ai_analyses ORDER BY created_at_utc DESC LIMIT ?')
-      .all(limit) as Array<Record<string, unknown>>;
+  listLocalAiAnalyses(limit = 20, createdByUserId?: string): LocalAiAnalysisRecord[] {
+    const rows = (
+      createdByUserId
+        ? this.db
+            .prepare(
+              'SELECT * FROM local_ai_analyses WHERE created_by_user_id = ? ORDER BY created_at_utc DESC LIMIT ?',
+            )
+            .all(createdByUserId, limit)
+        : this.db
+            .prepare('SELECT * FROM local_ai_analyses ORDER BY created_at_utc DESC LIMIT ?')
+            .all(limit)
+    ) as Array<Record<string, unknown>>;
     return rows.map((r) => ({
       id: String(r.id),
       createdAtUtc: String(r.created_at_utc),
+      createdByUserId: String(r.created_by_user_id ?? 'admin'),
       provider: String(r.provider) as LocalAiProvider,
       baseUrl: String(r.base_url),
       model: String(r.model),

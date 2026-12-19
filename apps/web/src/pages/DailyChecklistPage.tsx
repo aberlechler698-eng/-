@@ -141,7 +141,10 @@ export const DailyChecklistPage: React.FC<Props> = ({
           <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
             <strong>当前仅包含中国区演示数据（真实店铺验收未完成）。</strong>
-            本页展示纯中国区演示场景（淘宝旗舰店 A 店 18/300 对 6/300、抖店精选店 B 店 4/200 对 5/200、京东POP店 C 店缺退款表）。可通过「中国区平台 OAuth」完成真店授权同步，或在「报表导入」上传真实脱敏报表对账。
+            {summary.totalAuthorizedShops >= 6
+              ? `当前为 6 大国内平台全功能脱敏场景（已授权 ${summary.totalAuthorizedShops} 家店：经营异常 ${summary.businessAnomalyCount} 家、数据问题 ${summary.dataProblemCount} 家，涵盖率升异常、辛普森悖论、缺表、低样本与临期令牌）。`
+              : `当前为标准演示场景（已授权 ${summary.totalAuthorizedShops} 家店：可比较 ${summary.comparableShopCount} 家、经营异常 ${summary.businessAnomalyCount} 家、数据问题 ${summary.dataProblemCount} 家）。`}
+            可通过「中国区平台 OAuth」完成真店授权同步，或在「报表导入」上传真实脱敏报表对账。
           </div>
         </div>
       ) : (
@@ -209,7 +212,9 @@ export const DailyChecklistPage: React.FC<Props> = ({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, gap: 10, flexWrap: 'wrap' }}>
         <div className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <Clock size={14} />
-          当前规则：<strong>支付后 168 小时内成功退款子订单占比（refund_168h_v1）</strong> · 演示门槛：两批分母各 ≥ 100 且涨幅 ≥ 3 个百分点
+          当前规则：<strong>支付后 168 小时内成功退款子订单占比（refund_168h_v1）</strong> · 生效门槛：两批分母各 ≥{' '}
+          <strong>{data.ruleConfig?.minSampleDenom ?? 100}</strong> 且涨幅 ≥{' '}
+          <strong>{data.ruleConfig?.refundDeltaWarnPp ?? 3}</strong> 个百分点
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn btn-sm" onClick={onRefresh}>

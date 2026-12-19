@@ -92,6 +92,7 @@ export const App: React.FC = () => {
       setToast(res.message);
       setSelectedShopId(null);
       await loadCore(userId);
+      api.getAutoCollectStatus(userId).then((s) => setAutoStatus(s)).catch(() => {});
       setTimeout(() => setToast(null), 4000);
     } catch (err) {
       setToast(err instanceof Error ? err.message : String(err));
@@ -116,7 +117,7 @@ export const App: React.FC = () => {
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-title">国内多店巡检系统</div>
-          <div className="brand-sub">中国区 OAuth · 千牛同步版</div>
+          <div className="brand-sub">中国区 6 平台 · 规则与本地 AI 版</div>
         </div>
         <nav className="nav-list">
           <button
@@ -297,6 +298,10 @@ export const App: React.FC = () => {
               userId={userId}
               currentUser={currentUser}
               onShowcaseLoaded={async () => {
+                await loadCore(userId);
+                api.getAutoCollectStatus(userId).then((s) => setAutoStatus(s)).catch(() => {});
+              }}
+              onRulesUpdated={async () => {
                 await loadCore(userId);
                 api.getAutoCollectStatus(userId).then((s) => setAutoStatus(s)).catch(() => {});
               }}

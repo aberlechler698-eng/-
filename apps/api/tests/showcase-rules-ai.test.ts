@@ -50,20 +50,61 @@ describe('全功能脱敏展示数据、可配置规则引擎与本地 AI（GitH
     expect(analysis.ruleTraces?.some((r) => r.ruleId === 'R-PENDING-SHIP' && r.status === 'HIT')).toBe(true);
   });
 
-  it('修改规则阈值后实时重算生效，且仅负责人可修改', () => {
+  it('修改规则阈值后实时重算并联动每日清单、自动诊断，且提高样本门槛不被旧快照误绕过', async () => {
     const service = createShowcaseService();
+    await service.triggerAutoCollect('admin', 'MANUAL', { force: true });
+
     expect(() =>
       service.updateAnalysisRuleConfig('op_a', { refundDeltaWarnPp: 1.5 }),
     ).toThrow(ForbiddenError);
 
-    // 默认 3.0pp 时微信小店 F 店（+1.88pp）不触发
+    // 1. 默认 3.0pp / 100 单时：淘宝 A 店与抖店 B 店触发，微信小店 F 店（+1.88pp）不触发
     const before = service.evaluateRulesOnDemand('admin');
     expect(before.insights.some((i) => i.dimension === 'REFUND_168H' && i.shopId === 'shop_wx')).toBe(false);
+    expect(service.getDailyChecklist('admin').businessAnomalies.map((x) => x.shop.id).sort()).toEqual([
+      'shop_a',
+      'shop_b',
+    ]);
 
-    // 下调阈值至 1.5pp 后，微信小店 F 店立即触发
+    // 2. 下调涨幅阈值至 1.5pp 后，微信小店 F 店在多维诊断与每日巡检清单中同步触发
     service.updateAnalysisRuleConfig('admin', { refundDeltaWarnPp: 1.5 });
-    const after = service.evaluateRulesOnDemand('admin');
-    expect(after.insights.some((i) => i.dimension === 'REFUND_168H' && i.shopId === 'shop_wx')).toBe(true);
+    const afterLower = service.evaluateRulesOnDemand('admin');
+    expect(afterLower.insights.some((i) => i.dimension === 'REFUND_168H' && i.shopId === 'shop_wx')).toBe(true);
+    const checklistLower = service.getDailyChecklist('admin');
+    expect(checklistLower.ruleConfig.refundDeltaWarnPp).toBe(1.5);
+    expect(checklistLower.businessAnomalies.some((x) => x.shop.id === 'shop_wx')).toBe(true);
+
+    // 3. 调高最小样本门槛至 500 单（淘宝 A=300、抖店 B=400 均不足 500）：
+    //    多维诊断、每日巡检清单与最新有效自动采集视图均应同步取消异常命中，同时保留 A 店人工跟进记录
+    service.updateAnalysisRuleConfig('admin', { minSampleDenom: 500, refundDeltaWarnPp: 3.0 });
+    const afterHighMin = service.evaluateRulesOnDemand('admin');
+    expect(afterHighMin.insights.filter((i) => i.ruleId === 'R-REFUND-168H')).toHaveLength(0);
+
+    const checklistHighMin = service.getDailyChecklist('admin');
+    expect(checklistHighMin.ruleConfig.minSampleDenom).toBe(500);
+    expect(checklistHighMin.businessAnomalies).toHaveLength(0);
+    expect(checklistHighMin.normalOrLowSample.find((x) => x.shop.id === 'shop_a')?.snapshot.status).toBe(
+      'BELOW_MIN_SAMPLE',
+    );
+    expect(checklistHighMin.normalOrLowSample.find((x) => x.shop.id === 'shop_b')?.snapshot.status).toBe(
+      'BELOW_MIN_SAMPLE',
+    );
+    // A 店已有人工 in_progress 记录必须保留，B 店无人工操作的待核查项自动归档
+    const shopAItem = checklistHighMin.allItems.find((x) => x.shop.id === 'shop_a');
+    const shopBItem = checklistHighMin.allItems.find((x) => x.shop.id === 'shop_b');
+    expect(shopAItem?.openIssues.some((i) => i.status === 'in_progress')).toBe(true);
+    expect(shopBItem?.openIssues).toHaveLength(0);
+
+    // 自动采集与诊断页的最新有效记录同步刷新，且不破坏 1 小时冷却状态
+    const acStatus = service.getAutoCollectStatus('admin');
+    expect(acStatus.canRunNow).toBe(false);
+    expect(acStatus.lastEffectiveRun?.analysis?.insights.filter((i) => i.ruleId === 'R-REFUND-168H')).toHaveLength(0);
+
+    // 4. 重置展示数据后自动恢复默认规则阈值（100 / 3.0pp）
+    service.resetAndSeedShowcaseDemo();
+    const restored = service.getAnalysisRuleConfig();
+    expect(restored.minSampleDenom).toBe(100);
+    expect(restored.refundDeltaWarnPp).toBe(3.0);
   });
 
   it('GitHub Skill Prompt 零 PII 校验 + 本地地址安全保护 + Ollama 专项分析闭环', async () => {
@@ -130,10 +171,11 @@ describe('全功能脱敏展示数据、可配置规则引擎与本地 AI（GitH
     expect(record.findings).toHaveLength(1);
     expect(record.findings[0].rejectedHypothesis).toContain('排除品控');
 
-    // 验证历史落库
+    // 验证历史落库及单店运营 RBAC 隔离（op_a 不可见 admin 的全局 AI 历史）
     const history = service.listLocalAiAnalyses('admin');
     expect(history).toHaveLength(1);
     expect(history[0].id).toBe(record.id);
+    expect(service.listLocalAiAnalyses('op_a')).toHaveLength(0);
 
     // 验证离线时诚实回退为 OFFLINE 状态（不伪造 AI 结论）
     const offlineFetch: typeof fetch = async () => {
@@ -142,5 +184,39 @@ describe('全功能脱敏展示数据、可配置规则引擎与本地 AI（GitH
     const offRes = await service.runLocalAiAnalysis('admin', { fetchImpl: offlineFetch });
     expect(offRes.record.status).toBe('OFFLINE');
     expect(offRes.record.findings).toHaveLength(0);
+
+    // op_a 自己发起的本地 AI 分析仅自己与负责人可见
+    const opRes = await service.runLocalAiAnalysis('op_a', { fetchImpl: offlineFetch });
+    expect(service.listLocalAiAnalyses('op_a').map((x) => x.id)).toEqual([opRes.record.id]);
+    expect(service.listLocalAiAnalyses('admin')).toHaveLength(3);
+  });
+
+  it('DEMO 待发货压单超时不受演示机系统日期影响，且重复重置展示数据不堆积重复计时行', async () => {
+    const pastService = new InspectorService(openDatabase(':memory:'), {
+      autoCollect: { nowFn: () => new Date('2025-01-01T00:00:00.000Z') },
+    });
+    pastService.resetAndSeedShowcaseDemo();
+    const pastRun = await pastService.triggerAutoCollect('admin', 'MANUAL', { force: true });
+
+    const futureService = new InspectorService(openDatabase(':memory:'), {
+      autoCollect: { nowFn: () => new Date('2028-06-01T00:00:00.000Z') },
+    });
+    futureService.resetAndSeedShowcaseDemo();
+    const futureRun = await futureService.triggerAutoCollect('admin', 'MANUAL', { force: true });
+
+    // 无论系统时间早于 2026-12 或晚至 2028 年，DEMO 压单超期统计保持完全一致，不归零也不飙升至数千小时
+    expect(pastRun.run.analysis?.summary.pendingShipTotal).toBeGreaterThanOrEqual(10);
+    expect(pastRun.run.analysis?.summary.pendingShipOver24h).toBeGreaterThanOrEqual(10);
+    expect(pastRun.run.analysis?.summary.pendingShipOver36h).toBeGreaterThanOrEqual(8);
+    expect(pastRun.run.analysis?.summary.pendingShipOver24h).toBe(
+      futureRun.run.analysis?.summary.pendingShipOver24h,
+    );
+    expect(pastRun.run.analysis?.summary.pendingShipOver36h).toBe(
+      futureRun.run.analysis?.summary.pendingShipOver36h,
+    );
+
+    // 连续两次加载 6 平台展示数据，试用计时保持恰好 2 条（无重复追加）
+    futureService.resetAndSeedShowcaseDemo();
+    expect(futureService.listTrialTimings('admin')).toHaveLength(2);
   });
 });

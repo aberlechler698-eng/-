@@ -68,6 +68,7 @@ function loadSkillText(skillId: LocalAiSkillId): { text: string; source: 'DISK_F
   const currentDir =
     typeof __dirname !== 'undefined' ? __dirname : dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    resolve(dirname(process.execPath), meta.fileRelativePath),
     resolve(currentDir, '../../../../', meta.fileRelativePath),
     resolve(process.cwd(), meta.fileRelativePath),
     resolve(process.cwd(), 'mvp-app', meta.fileRelativePath),

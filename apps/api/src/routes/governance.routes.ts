@@ -7,18 +7,20 @@ export function createGovernanceRouter(service: InspectorService): Router {
   const router = Router();
 
   router.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'cross-border-shop-inspector-mvp', version: '0.1.0' });
+    res.json({ ok: true, service: 'domestic-shop-inspector-mvp', version: '0.1.0' });
   });
 
   router.get('/api/users', (_req, res) => {
     res.json({ users: service.listUsers() });
   });
 
-  router.post('/api/demo/reset', (req, res, next) => {
+  router.post('/api/demo/reset', async (req, res, next) => {
     try {
-      service.assertManager(getActorId(req), '重置第 01 节演示数据');
+      service.assertManager(getActorId(req), '重置标准 3 店演示数据');
       service.resetAndSeedSection01Demo();
-      res.json({ ok: true, message: '已重置为《MVP v0.1》第 01 节标准演示数据。' });
+      // 同步刷新自动采集诊断结果，避免残留先前的 6 平台诊断视图
+      await service.triggerAutoCollect(getActorId(req), 'MANUAL', { force: true });
+      res.json({ ok: true, message: '已重置为标准 3 店演示数据（淘宝 A 店 / 抖店 B 店 / 京东 C 店）。' });
     } catch (e) {
       next(e);
     }

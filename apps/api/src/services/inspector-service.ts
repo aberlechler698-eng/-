@@ -139,6 +139,12 @@ export class InspectorService {
 
   resetAndSeedSection01Demo(): void {
     this.repo.resetOperationalData();
+    // 演示重置同步恢复默认规则阈值，避免残留先前的阈值调参影响标准样例
+    this.repo.setSettingJson(
+      InspectorService.RULE_CONFIG_KEY,
+      DEFAULT_ANALYSIS_RULE_CONFIG,
+      new Date().toISOString(),
+    );
 
     const now = '2026-12-22T01:00:00.000Z';
 
@@ -304,6 +310,8 @@ export class InspectorService {
   resetAndSeedShowcaseDemo(): { shopCount: number; message: string } {
     this.repo.resetOperationalData();
     const nowIso = new Date().toISOString();
+    // 演示重置同步恢复默认规则阈值，确保 6 平台展示场景开箱口径一致
+    this.repo.setSettingJson(InspectorService.RULE_CONFIG_KEY, DEFAULT_ANALYSIS_RULE_CONFIG, nowIso);
     const createdAt = '2026-12-22T01:00:00.000Z';
 
     this.repo.insertUser({
@@ -736,7 +744,13 @@ export class InspectorService {
     const shop = this.repo.findShopById(shopId);
     if (!shop) throw new NotFoundError('店铺不存在');
 
-    const mergedConfig: RuleConfig = { ...DEFAULT_RULE_CONFIG, ...(ruleConfig ?? {}) };
+    const persistedRules = this.getAnalysisRuleConfig();
+    const mergedConfig: RuleConfig = {
+      ...DEFAULT_RULE_CONFIG,
+      minDenominator: persistedRules.minSampleDenom,
+      minDeltaPctPoints: persistedRules.refundDeltaWarnPp,
+      ...(ruleConfig ?? {}),
+    };
     const batches = this.repo.listBatchesByShop(shopId, 'asc');
     // 窗口裁剪读取：利用 (shop_id, paid_at_utc) 复合索引仅加载有效计算窗口 + 14 天缓冲，避免大店铺全量扫表
     const maxCoverageEnd = this.repo.findLatestCoverageEndUtc(shopId);
@@ -764,6 +778,8 @@ export class InspectorService {
 
     const fingerprint = JSON.stringify({
       status: result.status,
+      minDenominator: mergedConfig.minDenominator,
+      minDeltaPctPoints: mergedConfig.minDeltaPctPoints,
       tCutoffUtc: result.tCutoffUtc,
       prevDenom: result.prevDenom,
       prevNumer: result.prevNumer,
@@ -912,7 +928,7 @@ export class InspectorService {
       }
     }
 
-    // 补表后若原数据问题已解除：无人工操作则自动归档，有人工操作则保留状态并追加修订日志
+    // 补表或阈值调整后若原问题已解除：无人工操作则自动归档，有人工操作则保留状态并追加修订日志
     for (const oi of openIssues) {
       if (oi.issueKind === 'DATA_PROBLEM' && result.status !== 'DATA_ISSUE') {
         const hasHumanActivity = oi.status !== 'pending' || oi.note.trim() !== '';
@@ -933,6 +949,28 @@ export class InspectorService {
           message: hasHumanActivity
             ? `补表后数据问题已解除，新快照结论：${result.systemHint}（已保留您的人工记录，请确认后关闭）。`
             : `补表后数据缺口已自动解除，新快照结论：${result.systemHint}。`,
+          snapshotId,
+          createdAt: now,
+        });
+      } else if (oi.issueKind === 'BUSINESS_ANOMALY' && result.status !== 'TRIGGERED') {
+        const hasHumanActivity = oi.status !== 'pending' || oi.note.trim() !== '';
+        const nextStatus: IssueWorkflowStatus = hasHumanActivity ? oi.status : 'resolved';
+        this.repo.updateIssueOnDataProblemCleared({
+          issueId: oi.id,
+          nextStatus,
+          latestSnapshotId: snapshotId,
+          updatedAt: now,
+        });
+        this.repo.insertIssueLog({
+          id: `log_${randomUUID().slice(0, 10)}`,
+          issueId: oi.id,
+          actionType: 'SNAPSHOT_REVISED',
+          actor: actorName,
+          fromStatus: oi.status,
+          toStatus: nextStatus,
+          message: hasHumanActivity
+            ? `重算或阈值调整后未再触发异常，新快照结论：${result.systemHint}（已保留您的人工记录，请确认后关闭）。`
+            : `重算或阈值调整后未再触发异常，已自动归档：${result.systemHint}。`,
           snapshotId,
           createdAt: now,
         });
@@ -1031,6 +1069,7 @@ export class InspectorService {
 
     return {
       user,
+      ruleConfig: this.getAnalysisRuleConfig(),
       summary: {
         totalAuthorizedShops: items.length,
         comparableShopCount: items.filter((i) => i.snapshot.status !== 'DATA_ISSUE').length,
@@ -1329,13 +1368,38 @@ export class InspectorService {
     const allowed = new Set(user.authorizedShopIds);
     const shopResults = run.shopResults.filter((s) => allowed.has(s.shopId));
     const analysis = run.analysis
-      ? {
-          ...run.analysis,
-          insights: run.analysis.insights.filter((ins) => !ins.shopId || allowed.has(ins.shopId)),
-          tasks: run.analysis.tasks.filter((t) => !t.shopId || allowed.has(t.shopId)),
-        }
+      ? (() => {
+          const scopedInsights = run.analysis.insights.filter((ins) => !ins.shopId || allowed.has(ins.shopId));
+          const scopedTasks = run.analysis.tasks.filter((t) => !t.shopId || allowed.has(t.shopId));
+          const scopedDecomps = run.analysis.mixRateDecompositions?.filter((d) => allowed.has(d.shopId));
+          const topRef = run.analysis.summary.refundConcentrationTopShop;
+          const scopedTopRef = topRef && allowed.has(topRef.shopId) ? topRef : null;
+          const liveSyncedShops = shopResults.filter((s) => s.collectStatus === 'SYNCED_LIVE').length;
+          return {
+            ...run.analysis,
+            summary: {
+              ...run.analysis.summary,
+              totalShops: shopResults.length,
+              liveSyncedShops,
+              localAnalyzedShops: shopResults.length - liveSyncedShops,
+              criticalCount: scopedInsights.filter((i) => i.level === 'critical').length,
+              warningCount: scopedInsights.filter((i) => i.level === 'warning').length,
+              infoCount: scopedInsights.filter((i) => i.level === 'info').length,
+              refundConcentrationTopShop: scopedTopRef,
+            },
+            mixRateDecompositions: scopedDecomps,
+            insights: scopedInsights,
+            tasks: scopedTasks,
+          };
+        })()
       : null;
-    return { ...run, shopResults, analysis };
+    const summaryMessage =
+      run.status === 'SKIPPED_COOLDOWN'
+        ? run.summaryMessage
+        : analysis
+          ? `已授权 ${shopResults.length} 家店（实连 ${analysis.summary.liveSyncedShops} 家，本地分析 ${analysis.summary.localAnalyzedShops} 家）；严重 ${analysis.summary.criticalCount} 项、注意 ${analysis.summary.warningCount} 项、待办 ${analysis.tasks.length} 条。`
+          : run.summaryMessage;
+    return { ...run, summaryMessage, shopResults, analysis };
   }
 
   getAutoCollectStatus(userId: string): AutoCollectStatus {
@@ -1379,9 +1443,65 @@ export class InspectorService {
   }
 
   updateAnalysisRuleConfig(userId: string, raw: Partial<AnalysisRuleConfig>): AnalysisRuleConfig {
-    this.assertManager(userId, '修改分析规则阈值');
+    const manager = this.assertManager(userId, '修改分析规则阈值');
     const next = normalizeAnalysisRuleConfig({ ...this.getAnalysisRuleConfig(), ...raw });
     this.repo.setSettingJson(InspectorService.RULE_CONFIG_KEY, next, new Date().toISOString());
+
+    // 联动重算全部活跃店铺快照，确保“每日巡检清单”“证据下钻”与“规则与 AI 分析”口径统一
+    const activeShops = this.listShops(userId).filter((s) => s.isActive);
+    const snapshotsByShop = new Map<string, SnapshotRecord>();
+    for (const shop of activeShops) {
+      const snap = this.recomputeShop(shop.id, `${manager.displayName}（规则阈值调整）`, {
+        minDenominator: next.minSampleDenom,
+        minDeltaPctPoints: next.refundDeltaWarnPp,
+      });
+      snapshotsByShop.set(shop.id, snap);
+    }
+
+    // 若存在历史有效自动采集记录，原位刷新其多维诊断分析结果（不重置 1 小时冷却计时）
+    const lastEffective = this.repo.findLastEffectiveAutoCollectRun();
+    if (lastEffective) {
+      const prevResultByShop = new Map(lastEffective.shopResults.map((r) => [r.shopId, r]));
+      const updatedShopResults = activeShops.map((shop) => {
+        const prev = prevResultByShop.get(shop.id);
+        const snap = snapshotsByShop.get(shop.id)!;
+        if (prev) {
+          return {
+            ...prev,
+            recomputedStatus: snap.status,
+            dataOrigin: snap.dataOrigin,
+          };
+        }
+        return {
+          shopId: shop.id,
+          shopName: shop.name,
+          platform: shop.platform,
+          collectStatus: 'SKIPPED_UNBOUND' as const,
+          message: '规则阈值更新后同步重算本地快照',
+          ordersCount: 0,
+          refundsCount: 0,
+          recomputedStatus: snap.status,
+          dataOrigin: snap.dataOrigin,
+        };
+      });
+      const refreshedAnalysis = buildAutoCollectDiagnosis({
+        repo: this.repo,
+        shops: activeShops,
+        shopResults: updatedShopResults,
+        snapshotsByShop,
+        now: new Date(),
+        ruleConfig: next,
+      });
+      const liveSyncedCount = updatedShopResults.filter((r) => r.collectStatus === 'SYNCED_LIVE').length;
+      const summaryMessage = `已处理 ${activeShops.length} 家店（实连拉取 ${liveSyncedCount} 家，本地分析 ${activeShops.length - liveSyncedCount} 家）；规则调整后诊断发现严重 ${refreshedAnalysis.summary.criticalCount} 项、注意 ${refreshedAnalysis.summary.warningCount} 项、待办建议 ${refreshedAnalysis.tasks.length} 条。`;
+      this.repo.updateAutoCollectRunAnalysis({
+        runId: lastEffective.id,
+        analysis: refreshedAnalysis,
+        shopResults: updatedShopResults,
+        summaryMessage,
+      });
+    }
+
     return next;
   }
 
@@ -1471,16 +1591,22 @@ export class InspectorService {
       options?.skillIds && options.skillIds.length > 0
         ? normalizeLocalAiConfig({ skillIds: options.skillIds }, cfg)
         : cfg;
-    const record = await runLocalAiSpecialAnalysis(runCfg, analysis, {
-      focusQuestion: options?.focusQuestion,
-      fetchImpl: options?.fetchImpl,
-    });
+    const record: LocalAiAnalysisRecord = {
+      ...(await runLocalAiSpecialAnalysis(runCfg, analysis, {
+        focusQuestion: options?.focusQuestion,
+        fetchImpl: options?.fetchImpl,
+      })),
+      createdByUserId: userId,
+    };
     this.repo.insertLocalAiAnalysis(record);
     return { record, analysis };
   }
 
   listLocalAiAnalyses(userId: string, limit = 15): LocalAiAnalysisRecord[] {
-    this.getUser(userId);
-    return this.repo.listLocalAiAnalyses(limit);
+    const user = this.getUser(userId);
+    // 负责人可看全局分析历史；单店运营仅可见自己发起的分析，避免越权透出其他店铺结论
+    return user.role === 'MANAGER'
+      ? this.repo.listLocalAiAnalyses(limit)
+      : this.repo.listLocalAiAnalyses(limit, user.id);
   }
 }

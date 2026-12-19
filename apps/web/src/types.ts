@@ -138,6 +138,7 @@ export interface ChecklistItem {
 
 export interface DailyChecklistResponse {
   user: UserAccount;
+  ruleConfig?: AnalysisRuleConfig;
   summary: {
     totalAuthorizedShops: number;
     comparableShopCount: number;

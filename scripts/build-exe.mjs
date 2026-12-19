@@ -10,7 +10,7 @@ const buildDir = resolve(rootDir, 'dist-exe');
 const bundleCjsPath = resolve(buildDir, 'server-bundle.cjs');
 const seaConfigPath = resolve(buildDir, 'sea-config.json');
 const tempExePath = resolve(buildDir, 'shop-inspector-mvp.exe');
-const outputExeName = process.env.OUTPUT_EXE_NAME || '国内多店巡检系统_中国区OAuth版.exe';
+const outputExeName = process.env.OUTPUT_EXE_NAME || '国内多店巡检系统_中国区6平台演示版.exe';
 const finalExePath = resolve(rootDir, '..', outputExeName);
 
 const MIME_MAP = {

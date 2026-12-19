@@ -256,7 +256,7 @@ A 店中，SKU X 本批有 60 笔已支付子订单，其中 12 笔发生退款�
 
 ```powershell
 ollama run qwen2.5:7b
-cd d:\tianyi\mvp-app
+cd mvp-app
 npm run report:collect -- --source=showcase --ai-provider=ollama --ai-model=qwen2.5:7b
 ```
 

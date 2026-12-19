@@ -396,7 +396,8 @@ export const DomesticConnectPage: React.FC<Props> = ({
                     {activeEditingApp.appSecretMasked ? `（已保存：${activeEditingApp.appSecretMasked}）` : ''}
                   </label>
                   <input
-                    type="text"
+                    type="password"
+                    autoComplete="new-password"
                     placeholder={activeEditingApp.configured ? '留空保持原密文不变' : '首次保存必填'}
                     value={appSecretInput}
                     onChange={(e) => setAppSecretInput(e.target.value)}

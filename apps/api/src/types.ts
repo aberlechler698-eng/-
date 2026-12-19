@@ -447,6 +447,8 @@ export interface LocalAiSpecialFinding {
 export interface LocalAiAnalysisRecord {
   id: string;
   createdAtUtc: string;
+  /** 发起本次分析的账号 ID，用于非负责人视角的 RBAC 历史隔离 */
+  createdByUserId?: string;
   provider: LocalAiProvider;
   baseUrl: string;
   model: string;

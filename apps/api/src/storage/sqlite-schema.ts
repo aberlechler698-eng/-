@@ -331,6 +331,7 @@ export function openDatabase(dbPath: string): DatabaseSync {
     CREATE TABLE IF NOT EXISTS local_ai_analyses (
       id TEXT PRIMARY KEY,
       created_at_utc TEXT NOT NULL,
+      created_by_user_id TEXT NOT NULL DEFAULT 'admin',
       provider TEXT NOT NULL,
       base_url TEXT NOT NULL,
       model TEXT NOT NULL,
@@ -383,6 +384,12 @@ export function openDatabase(dbPath: string): DatabaseSync {
   );
   if (!refundCols.has('platform_meta_json')) {
     db.exec("ALTER TABLE refund_events ADD COLUMN platform_meta_json TEXT NOT NULL DEFAULT '{}';");
+  }
+  const aiCols = new Set(
+    (db.prepare('PRAGMA table_info(local_ai_analyses)').all() as Array<{ name: string }>).map((c) => c.name),
+  );
+  if (!aiCols.has('created_by_user_id')) {
+    db.exec("ALTER TABLE local_ai_analyses ADD COLUMN created_by_user_id TEXT NOT NULL DEFAULT 'admin';");
   }
 
   return db;

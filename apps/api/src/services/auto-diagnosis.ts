@@ -232,6 +232,28 @@ export function buildAutoCollectDiagnosis(input: BuildDiagnosisInput): AutoColle
     shopOrderCounts.push({ shop, orderCount: orders.length, dataOrigin: origin });
     shopRefundCounts.push({ shop, count: refunds.length, totalOrders: orders.length, dataOrigin: origin });
 
+    // DEMO 演示数据以固定日期批次生成，按“最晚待发货付款时间 + 30h（上限不超过覆盖截止时间）”作为基准，
+    // 防止跨日期或不同系统时钟的演示机出现 0 小时漏报或上千小时漂移；真实店铺（REAL）始终按当前时间实时计算。
+    let pendingRefMs = now.getTime();
+    if (origin === 'DEMO') {
+      let latestPendingPaidMs = -Infinity;
+      for (const o of orders) {
+        if (!o.isPaid) continue;
+        const ts = String(o.platformMeta?.tradeStatus ?? o.platformMeta?.tradeStatusLabel ?? '').trim();
+        if (PENDING_SHIP_STATES.has(ts)) {
+          const ms = Date.parse(o.paidAtUtc);
+          if (Number.isFinite(ms) && ms > latestPendingPaidMs) {
+            latestPendingPaidMs = ms;
+          }
+        }
+      }
+      if (Number.isFinite(latestPendingPaidMs)) {
+        const cutoffMs = snap?.tCutoffUtc ? Date.parse(snap.tCutoffUtc) : NaN;
+        const anchorMs = latestPendingPaidMs + 30 * HOUR_MS;
+        pendingRefMs = Number.isFinite(cutoffMs) ? Math.min(cutoffMs, anchorMs) : anchorMs;
+      }
+    }
+
     // 按币种独立累计订单数与实付金额（绝不跨币种相加）
     for (const o of orders) {
       if (!o.isPaid) continue;
@@ -255,7 +277,7 @@ export function buildAutoCollectDiagnosis(input: BuildDiagnosisInput): AutoColle
           pendingShipTotal += 1;
           const paidMs = Date.parse(o.paidAtUtc);
           if (Number.isFinite(paidMs)) {
-            const ageHours = Math.max(0, (now.getTime() - paidMs) / HOUR_MS);
+            const ageHours = Math.max(0, (pendingRefMs - paidMs) / HOUR_MS);
             if (ageHours >= ruleConfig.pendingShipWarnHours) pendingShipOverWarn += 1;
             if (ageHours >= ruleConfig.pendingShipCriticalHours) pendingShipOverCrit += 1;
             if (!oldestPendingShop || ageHours > oldestPendingShop.hours) {
@@ -279,9 +301,10 @@ export function buildAutoCollectDiagnosis(input: BuildDiagnosisInput): AutoColle
       snap.prevDenom >= ruleConfig.minSampleDenom &&
       snap.currDenom >= ruleConfig.minSampleDenom;
     const deltaVal = snap?.deltaPctPoints ?? null;
-    const hitRefundRule =
-      Boolean(hasEnoughSample && deltaVal !== null && deltaVal >= ruleConfig.refundDeltaWarnPp) ||
-      (snap?.status === 'TRIGGERED' && ruleConfig.refundDeltaWarnPp <= 3.0);
+    // 严格按当前生效的规则配置判定，不再被旧快照状态短路绕过最小样本门槛
+    const hitRefundRule = Boolean(
+      hasEnoughSample && deltaVal !== null && deltaVal >= ruleConfig.refundDeltaWarnPp - 1e-9,
+    );
 
     if (snap && hitRefundRule) {
       const topSku = snap.result.skuBreakdowns[0];
