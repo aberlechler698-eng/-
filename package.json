@@ -2,7 +2,7 @@
   "name": "cross-border-shop-inspector",
   "version": "0.1.0",
   "private": true,
-  "description": "跨境电商多店巡检系统 MVP v0.1（模块化可复用核心引擎 + 21 平台能力矩阵 + 报表导入与证据下钻）",
+  "description": "一掌柜 中国区六平台演示版 v0.1（模块化可复用核心引擎 + 21 平台能力矩阵 + 报表导入与证据下钻）",
   "workspaces": [
     "packages/*",
     "apps/*"

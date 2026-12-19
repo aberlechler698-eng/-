@@ -116,7 +116,7 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-title">国内多店巡检系统</div>
+          <div className="brand-title">一掌柜</div>
           <div className="brand-sub">中国区 6 平台 · 规则与本地 AI 版</div>
         </div>
         <nav className="nav-list">

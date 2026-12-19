@@ -15,7 +15,7 @@ service.seedDemoIfEmpty();
 
 const app = createApp(service);
 app.listen(port, '127.0.0.1', () => {
-  console.log(`[国内多店巡检系统 v0.1] 服务已启动：http://127.0.0.1:${port}`);
+  console.log(`[一掌柜 v0.1] 服务已启动：http://127.0.0.1:${port}`);
   console.log(`[数据库路径] ${dbPath}`);
   service.startAutoCollectScheduler({
     runOnStart: true,
